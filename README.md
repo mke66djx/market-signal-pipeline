@@ -1,47 +1,157 @@
-# Sacramento County Flip & Heatmap Pipeline
+# Market Signal Engine
 
-This project detects **quick property resales ("flips")** from a transfer list, attaches latitude/longitude either from a **local geocode cache** or the **Google Maps Geocoding API**, and produces an **interactive Folium heatmap** (with multiple layers).
+Multi-county real estate analytics pipeline that turns county deed/parcel transfer data into **market signals**, **maps**, and **charts** for recurring reporting and publishing (e.g., posting to X).
 
-## Folder layout
+> Current focus: flip detection + heatmap generation (Sacramento County).  
+> Designed to expand: additional counties, additional metrics beyond flips, scheduled chart/map generation.
+
+---
+
+## What it does
+
+**Ingest → Detect → Geocode → Visualize**
+
+- Detects property “events” from transfer history (currently: flips, incl. standard vs developer/new-build)
+- Geocodes properties via:
+  - **cache mode** (no API calls), or
+  - **API mode** (optional Google Maps Geocoding API)
+- Produces interactive **HTML heatmaps** and intermediate CSV outputs
+
+---
+
+## Project layout
 
 ```
-SacCountyData/
-  master_pipeline.py
-  sac_pipeline/
-    detect_flips.py
-    rebuild_geocoded_from_cache.py
-    geocode_api.py
-    heatmap_layers.py
-  data/
-    cache/geocode_cache.csv
-    reference/...
-  notebooks/...
-  outputs/   # generated
+.
+├── master_pipeline.py          # main entrypoint
+├── sac_pipeline/               # core pipeline modules (scripts)
+├── data/
+│   ├── inputs/                 # put raw/merged transfer inputs here (NOT tracked)
+│   ├── cache/                  # geocode_cache.csv lives here (NOT tracked)
+│   └── reference/              # optional reference inputs (tracked if non-sensitive)
+├── outputs/                    # generated outputs (NOT tracked)
+├── notebooks/                  # exploratory notebooks
+└── requirements.txt
 ```
 
-## Quick start (Colab)
+---
+
+## Inputs
+
+### Required
+Place your transfer dataset here:
+
+- `data/inputs/two_year_transfers_WITH_all_merged_data.csv`
+
+The pipeline expects key columns such as parcel identifier + sale date + sale price.  
+(For Sacramento County data, these often include `PARCEL_NUMBER`, `TR_EVENT_DT`, `TR_STAMP_CONV`, and situs address fields.)
+
+### Optional: geocode cache (recommended)
+For cache-based geocoding:
+
+- `data/cache/geocode_cache.csv`
+
+---
+
+## Quickstart (local)
 
 ```bash
-%cd /content/drive/MyDrive/SacCountyData
-!python master_pipeline.py \
-  --base_dir . \
-  --transfers_csv "two_year_transfers_WITH_all_merged_data.csv" \
-  --months_window 18 \
-  --min_abs_delta 10000 \
-  --min_pct_delta 0.05 \
-  --geocode_mode cache
+pip install -r requirements.txt
+
+python master_pipeline.py   --base_dir .   --transfers_csv two_year_transfers_WITH_all_merged_data.csv   --months_window 18   --min_abs_delta 10000   --min_pct_delta 0.05   --geocode_mode cache
 ```
 
-Where `two_year_transfers_WITH_all_merged_data.csv` can live in any of:
-- `data/`, `data/inputs/`, `data/processed/`
-- `outputs/` (backward compatible)
-- an absolute path
+Outputs will be written to `./outputs/`.
 
-### Outputs
+---
+
+## Quickstart (Google Colab)
+
+1) Mount Drive and `cd` into the repo folder:
+```bash
+from google.colab import drive
+drive.mount('/content/drive')
+
+%cd /content/drive/MyDrive/SacCountyData_clean
+```
+
+2) Install deps:
+```bash
+!pip -q install -r requirements.txt
+```
+
+3) Run:
+```bash
+!python master_pipeline.py   --base_dir .   --transfers_csv two_year_transfers_WITH_all_merged_data.csv   --months_window 18   --min_abs_delta 10000   --min_pct_delta 0.05   --geocode_mode cache
+```
+
+4) View the output HTML in Colab:
+```python
+from IPython.display import IFrame
+
+IFrame("outputs/standard_flip_heatmap.html", width=1100, height=650)
+IFrame("outputs/developer_flip_heatmap.html", width=1100, height=650)
+```
+
+---
+
+## Geocoding modes
+
+### Cache mode (`--geocode_mode cache`)
+- **No external API calls**
+- Looks up lat/lon from `data/cache/geocode_cache.csv`
+- Best for repeat runs / reproducibility
+
+### API mode (`--geocode_mode api`)
+- Uses Google Maps Geocoding API (optional)
+- Provide an API key via environment variable:
+```bash
+export GOOGLE_MAPS_API_KEY="YOUR_KEY"
+```
+
+---
+
+## Outputs
+
+Typical outputs include:
+
 - `outputs/standard_flip_heatmap.html`
 - `outputs/developer_flip_heatmap.html`
-- plus the intermediate CSVs (`flips_geocode_ready_18m.csv`, `standard_geocoded_18m_nomp.csv`, etc.)
 
-## Notes
-- The **geocode cache** is stored at `data/cache/geocode_cache.csv`.
-- `outputs/` is meant to be disposable (re-generated each run).
+Intermediate artifacts (useful for debugging / analysis):
+
+- `outputs/flips_detected_18m.csv`
+- `outputs/flips_geocode_ready_18m.csv`
+- `outputs/developer_detected_18m.csv`
+- `outputs/developer_geocode_ready_18m.csv`
+- `outputs/standard_geocoded_18m_nomp.csv`
+- `outputs/developer_geocoded_18m_nomp.csv`
+
+---
+
+## Extending to other counties / metrics (roadmap)
+
+Planned improvements:
+- County “adapters” (standardize column mapping + address normalization per county)
+- More event types (price cuts, distressed sales, investor activity, volume spikes)
+- Time-series charts and automated scheduled generation
+- Optional automated publishing workflow (e.g., post charts/maps to X)
+
+---
+
+## Data & privacy
+
+This project may involve address-level and transaction-level data.
+
+**Do not commit**:
+- raw transfer CSVs
+- geocode caches (may include addresses)
+- generated outputs containing sensitive points
+
+Use `.gitignore` to keep `data/inputs/`, `data/cache/`, and `outputs/` out of version control. Consider creating synthetic or aggregated sample datasets if you plan to make the repo public.
+
+---
+
+## License
+
+Choose a license when you’re ready (MIT is common for open-source; private repos can omit).
