@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+outputs/
+data/inputs/
+data/cache/
+data/processed/
+
+.env
+.DS_Store
+.idea/
