@@ -37,6 +37,11 @@ def main():
     ap.add_argument("--min_pct_delta", type=float, default=0.20)
     ap.add_argument("--exclude_newbuild", default="n") # PRECISION CHANGE: Default to 'n'
     ap.add_argument("--drop_multi_parcel", default="y")
+    ap.add_argument("--show_addresses", default="y", help="y/n — show address points when zoomed in (heatmap; default y)")
+    ap.add_argument("--address_zoom", type=int, default=16, help="Zoom threshold for address overlay (default 16)")
+    ap.add_argument("--address_col", default="ADDRESS_STRING", help="Column for address labels (default ADDRESS_STRING)")
+    ap.add_argument("--address_labels", default="n", help="y/n — show permanent address labels (default n)")
+    ap.add_argument("--address_max_points", type=int, default=5000, help="Max address points to plot (default 5000)")
     args = ap.parse_args()
 
     BASE = args.base_dir
@@ -109,7 +114,12 @@ def main():
                 "python", LAYERS2, "--base_dir", BASE,
                 "--infile", geocoded_filename,
                 "--exclude_newbuild", args.exclude_newbuild,
-                "--drop_multi_parcel", args.drop_multi_parcel
+                "--drop_multi_parcel", args.drop_multi_parcel,
+                "--show_addresses", args.show_addresses,
+                "--address_zoom", str(args.address_zoom),
+                "--address_col", args.address_col,
+                "--address_labels", args.address_labels,
+                "--address_max_points", str(args.address_max_points)
             ]
             run(cmd)
             

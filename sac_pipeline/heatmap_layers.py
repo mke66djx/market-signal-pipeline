@@ -4,7 +4,7 @@ from typing import Tuple
 import numpy as np
 import pandas as pd
 import folium
-from folium.plugins import HeatMap
+from folium.plugins import HeatMap, MarkerCluster
 
 def log(msg): print(f"[{pd.Timestamp.now().strftime('%H:%M:%S')}] {msg}")
 
@@ -95,10 +95,121 @@ def add_layer(m, df, weights, name, show=False, radius=18, blur=22, min_opacity=
     else:
         log(f"  - {name}: no points (skipped)")
 
+
+def add_address_layer(m, df, address_col="ADDRESS_STRING", zoom_threshold=16, labels="n", max_points=5000):
+    """Overlay address points that appear only when zoomed in.
+    - labels=y: show addresses as permanent labels (can be cluttered).
+    - labels=n: show addresses on hover (clustered).
+    """
+    labels_on = str(labels).lower().startswith("y")
+
+    # Build address text with fallback
+    if address_col in df.columns:
+        addr = df[address_col].astype(str)
+    else:
+        # Best-effort fallback
+        parts = []
+        if "SITUS" in df.columns:
+            parts.append(df["SITUS"].astype(str))
+        if "SITUS_CITY" in df.columns:
+            parts.append(df["SITUS_CITY"].astype(str))
+        if "SITUS_ZIP" in df.columns:
+            parts.append(df["SITUS_ZIP"].astype(str))
+        if parts:
+            addr = parts[0]
+            for p in parts[1:]:
+                addr = addr + (", " if p.name == "SITUS_CITY" else " ") + p
+        else:
+            addr = pd.Series("", index=df.index)
+
+    work = df.copy()
+    work["_ADDR_LABEL"] = addr.fillna("").replace("nan", "").str.strip()
+    work = work[work["_ADDR_LABEL"].astype(str).str.len() > 0].copy()
+
+    # If huge, keep the most "important" points (by absolute delta if available)
+    if len(work) > int(max_points):
+        if "DELTA_ABS" in work.columns:
+            work["_DELTA_ABS_NUM"] = to_float(work["DELTA_ABS"])
+            work = work.sort_values("_DELTA_ABS_NUM", ascending=False).head(int(max_points)).copy()
+        else:
+            work = work.sample(int(max_points), random_state=7).copy()
+
+    fg = folium.FeatureGroup(name=f"Addresses (zoom≥{int(zoom_threshold)})", show=False)
+
+    if labels_on:
+        # No clustering (permanent labels don't play well with clusters)
+        for _, row in work.iterrows():
+            try:
+                lat = float(row["lat"]); lon = float(row["lon"])
+                if math.isnan(lat) or math.isnan(lon): 
+                    continue
+            except Exception:
+                continue
+            tip = folium.Tooltip(str(row["_ADDR_LABEL"]), permanent=True, sticky=False, direction="top", opacity=0.9)
+            folium.CircleMarker(
+                location=(lat, lon),
+                radius=3,
+                weight=0,
+                fill=True,
+                fill_opacity=0.85,
+                tooltip=tip,
+            ).add_to(fg)
+    else:
+        # Clustered hover tooltips (cleaner at scale)
+        cluster = MarkerCluster(name="Address points").add_to(fg)
+        for _, row in work.iterrows():
+            try:
+                lat = float(row["lat"]); lon = float(row["lon"])
+                if math.isnan(lat) or math.isnan(lon): 
+                    continue
+            except Exception:
+                continue
+            folium.CircleMarker(
+                location=(lat, lon),
+                radius=3,
+                weight=0,
+                fill=True,
+                fill_opacity=0.75,
+                tooltip=str(row["_ADDR_LABEL"]),
+                popup=str(row["_ADDR_LABEL"]),
+            ).add_to(cluster)
+
+    fg.add_to(m)
+
+    # Auto-toggle by zoom
+    map_var = m.get_name()
+    layer_var = fg.get_name()
+    js = f"""
+    <script>
+    (function() {{
+      var map = {map_var};
+      var layer = {layer_var};
+      var Z = {int(zoom_threshold)};
+      function sync() {{
+        var z = map.getZoom();
+        if (z >= Z) {{
+          if (!map.hasLayer(layer)) map.addLayer(layer);
+        }} else {{
+          if (map.hasLayer(layer)) map.removeLayer(layer);
+        }}
+      }}
+      map.whenReady(sync);
+      map.on('zoomend', sync);
+    }})();
+    </script>
+    """
+    m.get_root().html.add_child(folium.Element(js))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base_dir", required=True)
     ap.add_argument("--infile", default="flips_geocoded_18m.csv")
+    ap.add_argument("--show_addresses", default="y", help="y/n — show address points when zoomed in (default y)")
+    ap.add_argument("--address_zoom", type=int, default=16, help="Zoom level at which to show addresses (default 16)")
+    ap.add_argument("--address_col", default="ADDRESS_STRING", help="Column to use for address label (default ADDRESS_STRING)")
+    ap.add_argument("--address_labels", default="n", help="y/n — show addresses as always-visible labels (default n; hover tooltips instead)")
+    ap.add_argument("--address_max_points", type=int, default=5000, help="Cap address points to this many (default 5000)")
     ap.add_argument("--exclude_newbuild", default="y", help="y/n — drop likely new construction (default y)")
     ap.add_argument("--drop_multi_parcel", default="y", help="y/n — drop TR_MULTI_PARCEL==1 if present (default y)")
     ap.add_argument("--center_lat", type=float, default=38.58)
@@ -180,6 +291,18 @@ def main():
     add_layer(m, df, w_combo, "Volume × Profit (ZIP‑normalized × Δ$)")
     if m_top_abs.any(): add_layer(m, df[m_top_abs], pd.Series(1.0, index=df[m_top_abs].index), "Outliers — Top 1% Δ$")
     if m_top_pct.any(): add_layer(m, df[m_top_pct], pd.Series(1.0, index=df[m_top_pct].index), "Outliers — Top 1% Δ%")
+
+
+    # Address overlay (appears only when zoomed in)
+    if args.show_addresses.lower().startswith("y"):
+        add_address_layer(
+            m,
+            df,
+            address_col=args.address_col,
+            zoom_threshold=args.address_zoom,
+            labels=args.address_labels,
+            max_points=args.address_max_points,
+        )
 
     folium.LayerControl(collapsed=False, position="topright").add_to(m)
     out_html = os.path.join(out_dir, "flip_heatmap_layers_plus_v2.html")

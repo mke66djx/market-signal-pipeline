@@ -63,6 +63,23 @@ python master_pipeline.py   --base_dir .   --transfers_csv two_year_transfers_WI
 
 Outputs will be written to `./outputs/`.
 
+
+
+### Heatmap address overlay (new)
+By default, the heatmap will add an **Addresses** overlay that automatically appears when you zoom in (default threshold: zoom ≥ 16).
+
+Useful flags:
+- `--show_addresses y|n` (default `y`)
+- `--address_zoom 16` (show overlay only when zoomed in)
+- `--address_col ADDRESS_STRING` (choose which column to display)
+- `--address_labels y|n` (default `n`; set `y` to show always-visible labels — can be cluttered)
+- `--address_max_points 5000` (cap address points)
+
+Example:
+```bash
+python master_pipeline.py --base_dir . --geocode_mode cache --show_addresses y --address_zoom 16 --address_labels n
+```
+
 ---
 
 ## Quickstart (Google Colab)
